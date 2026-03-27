@@ -5,11 +5,13 @@ import ta
 
 st.title("🚀 Stock Scanner Pro")
 
+# Inputs
 capital = st.number_input("Account Size (£)", value=10000)
 risk_percent = st.slider("Risk per trade (%)", 0.5, 5.0, 1.0)
 
 risk_amount = capital * (risk_percent / 100)
 
+# Stocks list
 stocks = ["HSBA.L", "BP.L", "AZN.L", "VOD.L", "BARC.L", "LLOY.L"]
 
 def calculate_trade_levels(df):
@@ -34,53 +36,55 @@ results = []
 
 for ticker in stocks:
     df = yf.download(ticker, period="6mo")
+    df = df.dropna()
 
     if df.empty:
         continue
 
-    df['SMA20'] = ta.trend.sma_indicator(df['Close'], window=20)
-    df['SMA50'] = ta.trend.sma_indicator(df['Close'], window=50)
-    df['RSI'] = ta.momentum.rsi(df['Close'], window=14)
+    if len(df) > 50:
+        df['SMA20'] = ta.trend.sma_indicator(df['Close'], window=20)
+        df['SMA50'] = ta.trend.sma_indicator(df['Close'], window=50)
+        df['RSI'] = ta.momentum.rsi(df['Close'], window=14)
 
-    latest = df.iloc[-1]
+        latest = df.iloc[-1]
+        score = 0
 
-    score = 0
+        if latest['Close'] > latest['SMA20']:
+            score += 30
 
-    if latest['Close'] > latest['SMA20'] > latest['SMA50']:
-        score += 30
+        if latest['Close'] >= df['High'][-20:].max():
+            score += 30
 
-    if latest['Close'] >= df['High'][-20:].max():
-        score += 30
+        if latest['Volume'] > df['Volume'][-20:].mean():
+            score += 20
 
-    if latest['Volume'] > df['Volume'][-20:].mean():
-        score += 20
+        if 40 < latest['RSI'] < 65:
+            score += 20
 
-    if 40 < latest['RSI'] < 65:
-        score += 20
+        entry, stop_loss, target = calculate_trade_levels(df)
+        size = position_size(entry, stop_loss, risk_amount)
 
-    signal = "🔴 Avoid"
-    entry = sl = target = qty = None
+        if score >= 70:
+            signal = "🟢 Strong Buy"
+        elif score >= 50:
+            signal = "🟡 Watch"
+        else:
+            signal = "🔴 Avoid"
 
-    if score >= 70:
-        signal = "🔥 Strong Buy"
-        entry, sl, target = calculate_trade_levels(df)
-        qty = position_size(entry, sl, risk_amount)
+        results.append({
+            "Stock": ticker,
+            "Price": round(latest['Close'],2),
+            "Score": score,
+            "Signal": signal,
+            "Entry": entry,
+            "Stop Loss": stop_loss,
+            "Target": target,
+            "Position Size": size
+        })
 
-    elif score >= 50:
-        signal = "🟢 Buy"
-
-    elif score >= 30:
-        signal = "👀 Watch"
-
-    results.append({
-        "Stock": ticker,
-        "Price": round(latest['Close'], 2),
-        "Score": score,
-        "Signal": signal,
-        "Entry": entry,
-        "Stop Loss": sl,
-        "Target": target,
-        "Shares": qty
-    })
-
-st.dataframe(pd.DataFrame(results).sort_values(by="Score", ascending=False))
+# Display results
+if results:
+    df_results = pd.DataFrame(results)
+    st.dataframe(df_results)
+else:
+    st.write("No stocks found")
